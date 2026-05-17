@@ -10,7 +10,7 @@ export default defineConfig({
           'react-vendor': ['react', 'react-dom', 'react-router-dom'],
           'mui-vendor': ['@mui/material', '@mui/icons-material', '@emotion/react', '@emotion/styled'],
           'motion-vendor': ['framer-motion'],
-          'firebase-vendor': ['firebase/app', 'firebase/firestore', 'firebase/auth'],
+          'supabase-vendor': ['@supabase/supabase-js'],
         },
       },
     },

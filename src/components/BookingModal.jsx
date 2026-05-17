@@ -2,14 +2,13 @@ import { useState } from 'react'
 import {
   Dialog, DialogTitle, DialogContent, DialogActions,
   Button, TextField, Grid, Typography, Box, Alert,
-  IconButton, InputAdornment, CircularProgress, Chip,
+  IconButton, CircularProgress, Chip,
 } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
 import LocalOfferIcon from '@mui/icons-material/LocalOffer'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import { motion, AnimatePresence } from 'framer-motion'
-import { collection, addDoc, query, where, getDocs, serverTimestamp } from 'firebase/firestore'
-import { db } from '../firebase'
+import { supabase } from '../firebase'
 
 export default function BookingModal({ open, onClose }) {
   const [form, setForm] = useState({ name: '', phone: '', date: '', time: '', carModel: '', notes: '' })
@@ -28,30 +27,19 @@ export default function BookingModal({ open, onClose }) {
     setValidatingCode(true)
     setDiscountError('')
     setDiscountInfo(null)
-    try {
-      const q = query(
-        collection(db, 'discounts'),
-        where('code', '==', discountCode.trim().toUpperCase()),
-        where('active', '==', true),
-      )
-      const snap = await getDocs(q)
-      if (snap.empty) {
-        setDiscountError('Código no válido o inactivo.')
-        setValidatingCode(false)
-        return
-      }
-      const doc = snap.docs[0].data()
-      const now = new Date()
-      const from = doc.validFrom?.toDate?.() || new Date(doc.validFrom)
-      const to = doc.validTo?.toDate?.() || new Date(doc.validTo)
-      if (now < from || now > to) {
-        setDiscountError('Este código ya expiró o aún no está vigente.')
-        setValidatingCode(false)
-        return
-      }
-      setDiscountInfo({ ...doc, id: snap.docs[0].id })
-    } catch {
-      setDiscountError('Error al validar el código. Intenta de nuevo.')
+    const now = new Date().toISOString()
+    const { data, error: err } = await supabase
+      .from('discounts')
+      .select('*')
+      .eq('code', discountCode.trim().toUpperCase())
+      .eq('active', true)
+      .lte('valid_from', now)
+      .gte('valid_to', now)
+      .maybeSingle()
+    if (err || !data) {
+      setDiscountError('Código no válido, inactivo o expirado.')
+    } else {
+      setDiscountInfo(data)
     }
     setValidatingCode(false)
   }
@@ -63,17 +51,21 @@ export default function BookingModal({ open, onClose }) {
     }
     setLoading(true)
     setError('')
-    try {
-      await addDoc(collection(db, 'reservations'), {
-        ...form,
-        discountCode: discountInfo ? discountInfo.code : null,
-        discountPercent: discountInfo ? discountInfo.discount : 0,
-        status: 'pendiente',
-        createdAt: serverTimestamp(),
-      })
-      setSuccess(true)
-    } catch {
+    const { error: err } = await supabase.from('reservations').insert({
+      name: form.name,
+      phone: form.phone,
+      date: form.date,
+      time: form.time,
+      car_model: form.carModel,
+      notes: form.notes,
+      discount_code: discountInfo ? discountInfo.code : null,
+      discount_percent: discountInfo ? discountInfo.discount : 0,
+      status: 'pendiente',
+    })
+    if (err) {
       setError('Error al guardar la reserva. Por favor intenta de nuevo.')
+    } else {
+      setSuccess(true)
     }
     setLoading(false)
   }
@@ -173,9 +165,7 @@ export default function BookingModal({ open, onClose }) {
                     </Box>
                     {discountError && <Alert severity="error" sx={{ mt: 1.5, py: 0 }}>{discountError}</Alert>}
                     {discountInfo && (
-                      <Alert severity="success" sx={{ mt: 1.5 }}
-                        icon={<LocalOfferIcon />}
-                      >
+                      <Alert severity="success" sx={{ mt: 1.5 }} icon={<LocalOfferIcon />}>
                         <strong>{discountInfo.discount}% de descuento aplicado</strong>
                         {discountInfo.description ? ` — ${discountInfo.description}` : ''}
                       </Alert>

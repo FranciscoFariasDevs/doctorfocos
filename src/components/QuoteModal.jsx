@@ -7,8 +7,7 @@ import {
 import CloseIcon from '@mui/icons-material/Close'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import { motion, AnimatePresence } from 'framer-motion'
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore'
-import { db } from '../firebase'
+import { supabase } from '../firebase'
 
 export default function QuoteModal({ open, onClose }) {
   const [form, setForm] = useState({ name: '', phone: '', carModel: '', description: '' })
@@ -25,15 +24,17 @@ export default function QuoteModal({ open, onClose }) {
     }
     setLoading(true)
     setError('')
-    try {
-      await addDoc(collection(db, 'quotes'), {
-        ...form,
-        status: 'nuevo',
-        createdAt: serverTimestamp(),
-      })
-      setSuccess(true)
-    } catch {
+    const { error: err } = await supabase.from('quotes').insert({
+      name: form.name,
+      phone: form.phone,
+      car_model: form.carModel,
+      description: form.description,
+      status: 'nuevo',
+    })
+    if (err) {
       setError('Error al enviar. Por favor intenta de nuevo.')
+    } else {
+      setSuccess(true)
     }
     setLoading(false)
   }

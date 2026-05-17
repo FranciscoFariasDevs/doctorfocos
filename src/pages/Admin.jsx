@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Box, Container, Typography, TextField, Button, Alert,
@@ -8,13 +8,7 @@ import {
   Paper, Badge, CircularProgress, InputAdornment, Switch, FormControlLabel,
   Tooltip, Divider,
 } from '@mui/material'
-import {
-  signInWithEmailAndPassword, signOut, onAuthStateChanged,
-} from 'firebase/auth'
-import {
-  collection, onSnapshot, query, orderBy, doc, updateDoc, addDoc, deleteDoc, serverTimestamp,
-} from 'firebase/firestore'
-import { auth, db } from '../firebase'
+import { supabase } from '../firebase'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import LogoutIcon from '@mui/icons-material/Logout'
 import LocalOfferIcon from '@mui/icons-material/LocalOffer'
@@ -24,7 +18,8 @@ import CalendarMonthIcon from '@mui/icons-material/CalendarMonth'
 import MessageIcon from '@mui/icons-material/Message'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import PendingIcon from '@mui/icons-material/Pending'
-import { motion, AnimatePresence } from 'framer-motion'
+import RefreshIcon from '@mui/icons-material/Refresh'
+import { motion } from 'framer-motion'
 
 const statusColor = {
   pendiente: 'warning',
@@ -38,7 +33,7 @@ function TabPanel({ value, index, children }) {
   return value === index ? <Box sx={{ pt: 3 }}>{children}</Box> : null
 }
 
-// ─── Discount Management ───────────────────────────────────────────────────
+// ─── Discount Manager ────────────────────────────────────────────────────
 function DiscountManager() {
   const [discounts, setDiscounts] = useState([])
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -46,10 +41,18 @@ function DiscountManager() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    const q = query(collection(db, 'discounts'), orderBy('createdAt', 'desc'))
-    return onSnapshot(q, (snap) => setDiscounts(snap.docs.map(d => ({ id: d.id, ...d.data() }))))
+  const fetchDiscounts = useCallback(async () => {
+    const { data } = await supabase.from('discounts').select('*').order('created_at', { ascending: false })
+    if (data) setDiscounts(data)
   }, [])
+
+  useEffect(() => {
+    fetchDiscounts()
+    const channel = supabase.channel('discounts-admin')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'discounts' }, fetchDiscounts)
+      .subscribe()
+    return () => supabase.removeChannel(channel)
+  }, [fetchDiscounts])
 
   const handleSave = async () => {
     if (!form.code || !form.discount || !form.validFrom || !form.validTo) {
@@ -62,31 +65,30 @@ function DiscountManager() {
     }
     setSaving(true)
     setError('')
-    try {
-      await addDoc(collection(db, 'discounts'), {
-        code: form.code.toUpperCase().trim(),
-        discount: Number(form.discount),
-        validFrom: new Date(form.validFrom),
-        validTo: new Date(form.validTo),
-        description: form.description,
-        active: form.active,
-        createdAt: serverTimestamp(),
-      })
+    const { error: err } = await supabase.from('discounts').insert({
+      code: form.code.toUpperCase().trim(),
+      discount: Number(form.discount),
+      valid_from: new Date(form.validFrom).toISOString(),
+      valid_to: new Date(form.validTo + 'T23:59:59').toISOString(),
+      description: form.description,
+      active: form.active,
+    })
+    if (err) {
+      setError(err.message.includes('unique') ? 'Ese código ya existe.' : 'Error al guardar el código.')
+    } else {
       setForm({ code: '', discount: '', validFrom: '', validTo: '', description: '', active: true })
       setDialogOpen(false)
-    } catch {
-      setError('Error al guardar el código.')
     }
     setSaving(false)
   }
 
   const toggleActive = async (id, current) => {
-    await updateDoc(doc(db, 'discounts', id), { active: !current })
+    await supabase.from('discounts').update({ active: !current }).eq('id', id)
   }
 
   const handleDelete = async (id) => {
     if (window.confirm('¿Eliminar este código de descuento?')) {
-      await deleteDoc(doc(db, 'discounts', id))
+      await supabase.from('discounts').delete().eq('id', id)
     }
   }
 
@@ -121,8 +123,8 @@ function DiscountManager() {
             <TableBody>
               {discounts.map((d) => {
                 const now = new Date()
-                const from = d.validFrom?.toDate?.() || new Date(d.validFrom)
-                const to = d.validTo?.toDate?.() || new Date(d.validTo)
+                const from = new Date(d.valid_from)
+                const to = new Date(d.valid_to)
                 const expired = now > to
                 const notYet = now < from
                 return (
@@ -152,7 +154,7 @@ function DiscountManager() {
                     <TableCell align="center">
                       <Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'center' }}>
                         <Tooltip title={d.active ? 'Desactivar' : 'Activar'}>
-                          <Switch size="small" checked={d.active} onChange={() => toggleActive(d.id, d.active)} color="success" />
+                          <Switch size="small" checked={!!d.active} onChange={() => toggleActive(d.id, d.active)} color="success" />
                         </Tooltip>
                         <Tooltip title="Eliminar">
                           <IconButton size="small" color="error" onClick={() => handleDelete(d.id)}>
@@ -226,7 +228,7 @@ function DiscountManager() {
           </Grid>
         </DialogContent>
         <DialogActions sx={{ p: 3, gap: 1 }}>
-          <Button onClick={() => setDialogOpen(false)} variant="outlined" sx={{ flex: 1 }}>Cancelar</Button>
+          <Button onClick={() => { setDialogOpen(false); setError('') }} variant="outlined" sx={{ flex: 1 }}>Cancelar</Button>
           <Button onClick={handleSave} variant="contained" color="secondary" disabled={saving} sx={{ flex: 2 }}>
             {saving ? <CircularProgress size={18} color="inherit" /> : 'Crear Código'}
           </Button>
@@ -240,13 +242,21 @@ function DiscountManager() {
 function ReservationsList() {
   const [reservations, setReservations] = useState([])
 
-  useEffect(() => {
-    const q = query(collection(db, 'reservations'), orderBy('createdAt', 'desc'))
-    return onSnapshot(q, (snap) => setReservations(snap.docs.map(d => ({ id: d.id, ...d.data() }))))
+  const fetchReservations = useCallback(async () => {
+    const { data } = await supabase.from('reservations').select('*').order('created_at', { ascending: false })
+    if (data) setReservations(data)
   }, [])
 
+  useEffect(() => {
+    fetchReservations()
+    const channel = supabase.channel('reservations-admin')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'reservations' }, fetchReservations)
+      .subscribe()
+    return () => supabase.removeChannel(channel)
+  }, [fetchReservations])
+
   const updateStatus = async (id, status) => {
-    await updateDoc(doc(db, 'reservations', id), { status })
+    await supabase.from('reservations').update({ status }).eq('id', id)
   }
 
   if (reservations.length === 0) {
@@ -281,17 +291,17 @@ function ReservationsList() {
                   <Typography fontSize="0.78rem" color="text.secondary">Hora</Typography>
                   <Typography fontWeight={600} fontSize="0.9rem">{r.time}</Typography>
                 </Grid>
-                {r.carModel && (
+                {r.car_model && (
                   <Grid item xs={12}>
                     <Typography fontSize="0.78rem" color="text.secondary">Auto</Typography>
-                    <Typography fontWeight={500} fontSize="0.9rem">{r.carModel}</Typography>
+                    <Typography fontWeight={500} fontSize="0.9rem">{r.car_model}</Typography>
                   </Grid>
                 )}
-                {r.discountCode && (
+                {r.discount_code && (
                   <Grid item xs={12}>
                     <Chip
                       icon={<LocalOfferIcon />}
-                      label={`Código: ${r.discountCode} (${r.discountPercent}% dto.)`}
+                      label={`Código: ${r.discount_code} (${r.discount_percent}% dto.)`}
                       color="warning" size="small" sx={{ fontWeight: 700 }}
                     />
                   </Grid>
@@ -303,7 +313,7 @@ function ReservationsList() {
                   </Grid>
                 )}
               </Grid>
-              <Box sx={{ display: 'flex', gap: 1 }}>
+              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                 <Button size="small" variant="outlined" color="success" startIcon={<CheckCircleIcon />}
                   onClick={() => updateStatus(r.id, 'confirmada')} disabled={r.status === 'confirmada'}>
                   Confirmar
@@ -318,7 +328,7 @@ function ReservationsList() {
                 </Button>
               </Box>
               <Typography fontSize="0.72rem" color="text.disabled" sx={{ mt: 1 }}>
-                Recibido: {r.createdAt?.toDate?.().toLocaleString('es-CL') || '—'}
+                {new Date(r.created_at).toLocaleString('es-CL')}
               </Typography>
             </CardContent>
           </Card>
@@ -332,13 +342,21 @@ function ReservationsList() {
 function QuotesList() {
   const [quotes, setQuotes] = useState([])
 
-  useEffect(() => {
-    const q = query(collection(db, 'quotes'), orderBy('createdAt', 'desc'))
-    return onSnapshot(q, (snap) => setQuotes(snap.docs.map(d => ({ id: d.id, ...d.data() }))))
+  const fetchQuotes = useCallback(async () => {
+    const { data } = await supabase.from('quotes').select('*').order('created_at', { ascending: false })
+    if (data) setQuotes(data)
   }, [])
 
+  useEffect(() => {
+    fetchQuotes()
+    const channel = supabase.channel('quotes-admin')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'quotes' }, fetchQuotes)
+      .subscribe()
+    return () => supabase.removeChannel(channel)
+  }, [fetchQuotes])
+
   const updateStatus = async (id, status) => {
-    await updateDoc(doc(db, 'quotes', id), { status })
+    await supabase.from('quotes').update({ status }).eq('id', id)
   }
 
   if (quotes.length === 0) {
@@ -364,10 +382,10 @@ function QuotesList() {
                 <Chip label={q.status} color={statusColor[q.status] || 'default'} size="small" sx={{ fontWeight: 600 }} />
               </Box>
               <Divider sx={{ mb: 1.5 }} />
-              {q.carModel && (
+              {q.car_model && (
                 <Box sx={{ mb: 1 }}>
                   <Typography fontSize="0.78rem" color="text.secondary">Auto</Typography>
-                  <Typography fontWeight={500} fontSize="0.9rem">{q.carModel}</Typography>
+                  <Typography fontWeight={500} fontSize="0.9rem">{q.car_model}</Typography>
                 </Box>
               )}
               <Box sx={{ mb: 2 }}>
@@ -385,7 +403,7 @@ function QuotesList() {
                 </Button>
               </Box>
               <Typography fontSize="0.72rem" color="text.disabled" sx={{ mt: 1 }}>
-                Recibido: {q.createdAt?.toDate?.().toLocaleString('es-CL') || '—'}
+                {new Date(q.created_at).toLocaleString('es-CL')}
               </Typography>
             </CardContent>
           </Card>
@@ -404,34 +422,43 @@ export default function Admin() {
   const [loginError, setLoginError] = useState('')
   const [loggingIn, setLoggingIn] = useState(false)
   const [tab, setTab] = useState(0)
+  const [pendingCount, setPendingCount] = useState(0)
+  const [newCount, setNewCount] = useState(0)
   const navigate = useNavigate()
 
-  const [reservationCount, setReservationCount] = useState(0)
-  const [quoteCount, setQuoteCount] = useState(0)
-
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => { setUser(u); setLoading(false) })
-    return unsub
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null)
+      setLoading(false)
+    })
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null)
+    })
+    return () => subscription.unsubscribe()
   }, [])
 
   useEffect(() => {
     if (!user) return
-    const q1 = query(collection(db, 'reservations'), orderBy('createdAt', 'desc'))
-    const q2 = query(collection(db, 'quotes'), orderBy('createdAt', 'desc'))
-    const u1 = onSnapshot(q1, (snap) => setReservationCount(snap.docs.filter(d => d.data().status === 'pendiente').length))
-    const u2 = onSnapshot(q2, (snap) => setQuoteCount(snap.docs.filter(d => d.data().status === 'nuevo').length))
-    return () => { u1(); u2() }
+    const fetchCounts = async () => {
+      const { data: r } = await supabase.from('reservations').select('status').eq('status', 'pendiente')
+      const { data: q } = await supabase.from('quotes').select('status').eq('status', 'nuevo')
+      setPendingCount(r?.length || 0)
+      setNewCount(q?.length || 0)
+    }
+    fetchCounts()
+    const ch = supabase.channel('badge-counts')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'reservations' }, fetchCounts)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'quotes' }, fetchCounts)
+      .subscribe()
+    return () => supabase.removeChannel(ch)
   }, [user])
 
   const handleLogin = async (e) => {
     e.preventDefault()
     setLoggingIn(true)
     setLoginError('')
-    try {
-      await signInWithEmailAndPassword(auth, email, password)
-    } catch {
-      setLoginError('Correo o contraseña incorrectos.')
-    }
+    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    if (error) setLoginError('Correo o contraseña incorrectos.')
     setLoggingIn(false)
   }
 
@@ -494,7 +521,6 @@ export default function Admin() {
 
   return (
     <Box sx={{ minHeight: '100vh', backgroundColor: '#f8f9fa' }}>
-      {/* Admin navbar */}
       <Box sx={{ backgroundColor: '#0d2137', color: '#fff', py: 2, px: 3, position: 'sticky', top: 0, zIndex: 100 }}>
         <Box sx={{ maxWidth: 1200, mx: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -510,7 +536,7 @@ export default function Admin() {
           </Box>
           <Button
             startIcon={<LogoutIcon />}
-            onClick={() => signOut(auth)}
+            onClick={() => supabase.auth.signOut()}
             sx={{ color: 'rgba(255,255,255,0.6)', '&:hover': { color: '#FFB300' } }}
           >
             Salir
@@ -521,37 +547,27 @@ export default function Admin() {
       <Container maxWidth="lg" sx={{ py: 4 }}>
         <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 0 }}>
           <Tabs value={tab} onChange={(_, v) => setTab(v)} textColor="primary" indicatorColor="secondary">
-            <Tab
-              label={
-                <Badge badgeContent={reservationCount} color="warning" max={99}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pr: reservationCount > 0 ? 1.5 : 0 }}>
-                    <CalendarMonthIcon fontSize="small" />
-                    Reservas
-                  </Box>
-                </Badge>
-              }
-            />
-            <Tab
-              label={
-                <Badge badgeContent={quoteCount} color="info" max={99}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pr: quoteCount > 0 ? 1.5 : 0 }}>
-                    <MessageIcon fontSize="small" />
-                    Cotizaciones
-                  </Box>
-                </Badge>
-              }
-            />
-            <Tab
-              label={
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <LocalOfferIcon fontSize="small" />
-                  Descuentos
+            <Tab label={
+              <Badge badgeContent={pendingCount} color="warning" max={99}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pr: pendingCount > 0 ? 1.5 : 0 }}>
+                  <CalendarMonthIcon fontSize="small" /> Reservas
                 </Box>
-              }
-            />
+              </Badge>
+            } />
+            <Tab label={
+              <Badge badgeContent={newCount} color="info" max={99}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pr: newCount > 0 ? 1.5 : 0 }}>
+                  <MessageIcon fontSize="small" /> Cotizaciones
+                </Box>
+              </Badge>
+            } />
+            <Tab label={
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <LocalOfferIcon fontSize="small" /> Descuentos
+              </Box>
+            } />
           </Tabs>
         </Box>
-
         <TabPanel value={tab} index={0}><ReservationsList /></TabPanel>
         <TabPanel value={tab} index={1}><QuotesList /></TabPanel>
         <TabPanel value={tab} index={2}><DiscountManager /></TabPanel>

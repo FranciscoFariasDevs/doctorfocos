@@ -3,14 +3,14 @@ import { motion } from 'framer-motion'
 import { useState } from 'react'
 
 const images = [
-  { src: '/images/gallery-1.jpeg', label: 'Auto Rojo', type: 'Antes / Después' },
-  { src: '/images/gallery-2.jpeg', label: 'Camioneta Negra', type: 'Antes / Después' },
-  { src: '/images/gallery-3.jpeg', label: 'Camioneta Negra', type: 'Antes / Después' },
-  { src: '/images/gallery-4.jpeg', label: 'SUV Blanca', type: 'Antes / Después' },
-  { src: '/images/process-1.jpeg', label: 'SUV Blanca', type: 'En proceso' },
-  { src: '/images/process-2.jpeg', label: 'Auto Rojo', type: 'En proceso' },
-  { src: '/images/result-1.jpeg', label: 'Auto Plateado', type: 'Resultado' },
-  { src: '/images/detail-1.jpeg', label: 'Detalle', type: 'Detalle' },
+  { src: '/images/gallery-1.jpeg', type: 'Antes / Después' },
+  { src: '/images/gallery-2.jpeg', type: 'Antes / Después' },
+  { src: '/images/gallery-3.jpeg', type: 'Antes / Después' },
+  { src: '/images/gallery-4.jpeg', type: 'Antes / Después' },
+  { src: '/images/process-1.jpeg', type: 'En proceso' },
+  { src: '/images/process-2.jpeg', type: 'En proceso' },
+  { src: '/images/result-1.jpeg', type: 'Resultado' },
+  { src: '/images/detail-1.jpeg', type: 'Detalle' },
 ]
 
 const filterOptions = ['Todos', 'Antes / Después', 'En proceso', 'Resultado']
@@ -83,13 +83,12 @@ export default function Gallery() {
                   />
                   <Box sx={{
                     position: 'absolute', inset: 0,
-                    background: 'linear-gradient(to top, rgba(13,33,55,0.85) 0%, transparent 60%)',
+                    background: 'linear-gradient(to top, rgba(13,33,55,0.75) 0%, transparent 60%)',
                     display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', p: 2,
                   }}>
-                    <Typography sx={{ color: '#fff', fontWeight: 700, fontSize: '0.9rem' }}>{img.label}</Typography>
                     <Chip
                       label={img.type} size="small"
-                      sx={{ backgroundColor: '#FFB300', color: '#0d2137', fontWeight: 700, fontSize: '0.7rem', width: 'fit-content', mt: 0.5 }}
+                      sx={{ backgroundColor: '#FFB300', color: '#0d2137', fontWeight: 700, fontSize: '0.7rem', width: 'fit-content' }}
                     />
                   </Box>
                 </Box>

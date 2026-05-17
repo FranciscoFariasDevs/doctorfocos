@@ -96,36 +96,35 @@ export default function Process() {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.7, delay: 0.3 }}
-          sx={{ mt: 10, borderRadius: 4, overflow: 'hidden', boxShadow: '0 20px 60px rgba(13,33,55,0.12)' }}
+          sx={{ mt: 10, borderRadius: 4, overflow: 'hidden', boxShadow: '0 20px 60px rgba(13,33,55,0.12)', position: 'relative' }}
         >
-          <Grid container>
-            <Grid item xs={12} md={6}>
-              <Box sx={{ position: 'relative' }}>
-                <Box component="img" src="/images/detail-1.jpeg" alt="Antes"
-                  sx={{ width: '100%', height: 340, objectFit: 'cover', display: 'block', filter: 'grayscale(30%)' }} />
-                <Box sx={{
-                  position: 'absolute', top: 20, left: 20,
-                  backgroundColor: 'rgba(0,0,0,0.7)', color: '#fff',
-                  px: 2.5, py: 0.8, borderRadius: 50, fontWeight: 700, fontSize: '0.85rem',
-                }}>
-                  ANTES
-                </Box>
-              </Box>
-            </Grid>
-            <Grid item xs={12} md={6}>
-              <Box sx={{ position: 'relative' }}>
-                <Box component="img" src="/images/result-1.jpeg" alt="Después"
-                  sx={{ width: '100%', height: 340, objectFit: 'cover', display: 'block' }} />
-                <Box sx={{
-                  position: 'absolute', top: 20, left: 20,
-                  backgroundColor: '#FFB300', color: '#0d2137',
-                  px: 2.5, py: 0.8, borderRadius: 50, fontWeight: 700, fontSize: '0.85rem',
-                }}>
-                  DESPUÉS
-                </Box>
-              </Box>
-            </Grid>
-          </Grid>
+          <Box
+            component="img"
+            src="/images/gallery-1.jpeg"
+            alt="Antes y Después"
+            sx={{ width: '100%', height: { xs: 260, md: 420 }, objectFit: 'cover', display: 'block' }}
+          />
+          {/* ANTES label — left side */}
+          <Box sx={{
+            position: 'absolute', top: 20, left: 20,
+            backgroundColor: 'rgba(0,0,0,0.7)', color: '#fff',
+            px: 2.5, py: 0.8, borderRadius: 50, fontWeight: 700, fontSize: '0.85rem',
+          }}>
+            ANTES
+          </Box>
+          {/* DESPUÉS label — right side */}
+          <Box sx={{
+            position: 'absolute', top: 20, right: 20,
+            backgroundColor: '#FFB300', color: '#0d2137',
+            px: 2.5, py: 0.8, borderRadius: 50, fontWeight: 700, fontSize: '0.85rem',
+          }}>
+            DESPUÉS
+          </Box>
+          {/* Center divider line */}
+          <Box sx={{
+            position: 'absolute', top: 0, left: '50%', transform: 'translateX(-50%)',
+            width: 3, height: '100%', backgroundColor: 'rgba(255,255,255,0.6)',
+          }} />
         </Box>
       </Container>
     </Box>
